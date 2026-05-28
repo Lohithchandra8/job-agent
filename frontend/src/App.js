@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 
 const API = "http://127.0.0.1:8000";
-
 const TABS = ["Dashboard", "Find Jobs", "Resume"];
 
 export default function App() {
@@ -28,9 +27,7 @@ export default function App() {
       const data = await res.json();
       setAllJobs(data.jobs);
       setJobs(data.jobs.filter(j => j.match_score >= 60));
-    } catch (e) {
-      console.error(e);
-    }
+    } catch (e) { console.error(e); }
     setLoading(false);
   };
 
@@ -39,9 +36,7 @@ export default function App() {
     try {
       await fetch(`${API}/search?role=${encodeURIComponent(role)}&location=${encodeURIComponent(location)}`, { method: "POST" });
       await loadJobs();
-    } catch (e) {
-      alert("Search failed. Make sure backend is running.");
-    }
+    } catch (e) { alert("Search failed. Make sure backend is running."); }
     setSearching(false);
   };
 
@@ -56,9 +51,10 @@ export default function App() {
     setJobs(jobs.filter(j => j.id !== id));
   };
 
-  const filteredJobs = filter === "all" ? jobs
-    : filter === "applied" ? allJobs.filter(j => j.status === "applied")
-    : filter === "new" ? jobs.filter(j => j.status === "new")
+  const filteredJobs = filter === "applied"
+    ? allJobs.filter(j => j.status === "applied")
+    : filter === "new"
+    ? jobs.filter(j => j.status === "new" || j.status === "reviewed")
     : jobs;
 
   const stats = {
@@ -70,6 +66,27 @@ export default function App() {
 
   const scoreColor = (s) => s >= 75 ? "#10b981" : s >= 60 ? "#f59e0b" : "#ef4444";
   const scoreBg = (s) => s >= 75 ? "#064e3b" : s >= 60 ? "#451a03" : "#450a0a";
+
+  const renderMatchAnalysis = (bullets) => {
+    if (!bullets) return null;
+    const lines = bullets.split('\n');
+    let section = '';
+    return lines.map((line, i) => {
+      if (!line.trim()) return null;
+      if (line.startsWith('MATCHES:')) { section = 'match'; return <div key={i} style={s.analysisHeader}>✅ Strengths</div>; }
+      if (line.startsWith('GAPS:')) { section = 'gap'; return <div key={i} style={{ ...s.analysisHeader, marginTop: 12 }}>❌ Gaps</div>; }
+      if (line.startsWith('SUMMARY:')) { section = 'summary'; return <div key={i} style={{ ...s.analysisHeader, marginTop: 12 }}>📋 Summary</div>; }
+      if (line.startsWith('SCORE:') || line.startsWith('VERDICT:')) return null;
+      if (line.startsWith('- ')) {
+        return (
+          <div key={i} style={{ ...s.analysisLine, color: section === 'match' ? '#10b981' : section === 'gap' ? '#ef4444' : '#e5e7eb' }}>
+            {section === 'match' ? '✅' : section === 'gap' ? '❌' : '•'} {line.slice(2)}
+          </div>
+        );
+      }
+      return <div key={i} style={{ ...s.analysisLine, color: '#e5e7eb' }}>{line}</div>;
+    });
+  };
 
   return (
     <div style={s.app}>
@@ -86,7 +103,7 @@ export default function App() {
         <nav style={s.nav}>
           {TABS.map(t => (
             <button key={t} style={{ ...s.navBtn, ...(tab === t ? s.navBtnActive : {}) }} onClick={() => setTab(t)}>
-              <span style={s.navIcon}>{t === "Dashboard" ? "📊" : t === "Find Jobs" ? "🔍" : "📄"}</span>
+              <span>{t === "Dashboard" ? "📊" : t === "Find Jobs" ? "🔍" : "📄"}</span>
               {t}
             </button>
           ))}
@@ -122,7 +139,10 @@ export default function App() {
             </div>
 
             {loading ? (
-              <div style={s.empty}>Loading jobs...</div>
+              <div style={s.empty}>
+                <div style={{ fontSize: 32, marginBottom: 12 }}>⏳</div>
+                <div>Loading jobs...</div>
+              </div>
             ) : filteredJobs.length === 0 ? (
               <div style={s.empty}>
                 <div style={{ fontSize: 48, marginBottom: 16 }}>🔍</div>
@@ -137,9 +157,11 @@ export default function App() {
                       <div style={s.jobTitle}>{job.title}</div>
                       <div style={s.company}>🏢 {job.company}</div>
                       <div style={s.meta}>
-                        {job.location && <span>📍 {job.location}</span>}
-                        {job.salary && job.salary !== "None - None" && <span>💰 {job.salary}</span>}
-                        <span style={{ ...s.statusBadge, background: job.status === "applied" ? "#1e3a5f" : "#1f2937", color: job.status === "applied" ? "#60a5fa" : "#9ca3af" }}>
+                        {job.location && <span style={s.metaItem}>📍 {job.location}</span>}
+                        {job.salary && job.salary !== "None - None" && job.salary !== "N/A - N/A" && (
+                          <span style={s.metaItem}>💰 {job.salary}</span>
+                        )}
+                        <span style={{ ...s.badge, background: job.status === "applied" ? "#1e3a5f" : "#1f2937", color: job.status === "applied" ? "#60a5fa" : "#9ca3af" }}>
                           {job.status === "applied" ? "✅ Applied" : "🆕 New"}
                         </span>
                       </div>
@@ -165,6 +187,14 @@ export default function App() {
 
                   {expanded === job.id && (
                     <div style={s.expandedContent}>
+                      {job.resume_bullets && (
+                        <div style={s.section}>
+                          <div style={s.sectionHeader}>🎯 AI Match Analysis</div>
+                          <div style={s.analysisBox}>
+                            {renderMatchAnalysis(job.resume_bullets)}
+                          </div>
+                        </div>
+                      )}
                       {job.cover_letter && (
                         <div style={s.section}>
                           <div style={s.sectionHeader}>📝 AI Cover Letter</div>
@@ -197,7 +227,6 @@ export default function App() {
                 <p style={s.pageSubtitle}>Search and score jobs with AI automatically</p>
               </div>
             </div>
-
             <div style={s.searchCard}>
               <div style={s.searchGrid}>
                 <div style={s.formGroup}>
@@ -206,19 +235,22 @@ export default function App() {
                 </div>
                 <div style={s.formGroup}>
                   <label style={s.label}>Location</label>
-                  <input style={s.inputField} value={location} onChange={e => setLocation(e.target.value)} placeholder="e.g. United States, New York, Remote" />
+                  <input style={s.inputField} value={location} onChange={e => setLocation(e.target.value)} placeholder="e.g. United States, Remote" />
                 </div>
               </div>
-              <button style={{ ...s.btnPrimary, padding: "12px 32px", fontSize: 16 }} onClick={searchJobs} disabled={searching}>
-                {searching ? "🔍 Searching & scoring jobs..." : "🚀 Find & Score Jobs"}
+              <button style={{ ...s.btnPrimary, padding: "12px 32px", fontSize: 15 }} onClick={searchJobs} disabled={searching}>
+                {searching ? "🔍 Searching & scoring..." : "🚀 Find & Score Jobs"}
               </button>
-              {searching && <div style={s.searchNote}>This takes 1-2 minutes — Claude is scoring each job against your profile...</div>}
+              {searching && (
+                <div style={s.searchNote}>
+                  ⏳ This takes 1-2 minutes — Claude is scoring each job against your profile...
+                </div>
+              )}
             </div>
-
             <div style={s.tipsCard}>
               <div style={s.sectionHeader}>💡 Search Tips</div>
               <div style={s.tipsList}>
-                <div style={s.tip}>Try <strong>"AI Engineer"</strong> or <strong>"ML Engineer"</strong> for AI roles</div>
+                <div style={s.tip}>Try <strong>"AI Engineer"</strong> for AI-focused roles</div>
                 <div style={s.tip}>Use <strong>"Remote"</strong> as location for remote-only jobs</div>
                 <div style={s.tip}>Try <strong>"Full Stack Developer"</strong> for broader results</div>
                 <div style={s.tip}>Results are filtered to jobs posted in the <strong>last 7 days</strong></div>
@@ -233,14 +265,13 @@ export default function App() {
             <div style={s.pageHeader}>
               <div>
                 <h1 style={s.pageTitle}>Your Resume</h1>
-                <p style={s.pageSubtitle}>Paste your resume so AI can match jobs more accurately</p>
+                <p style={s.pageSubtitle}>Paste your resume to improve AI matching accuracy</p>
               </div>
             </div>
-
             <div style={s.searchCard}>
               <div style={s.sectionHeader}>📄 Paste Your Resume</div>
               <p style={{ color: "#9ca3af", fontSize: 14, marginBottom: 16 }}>
-                The more detail you provide, the better Claude can match and tailor applications for you.
+                The more detail you provide, the better Claude can match and tailor cover letters for you.
               </p>
               <textarea
                 style={s.textarea}
@@ -249,7 +280,7 @@ export default function App() {
                 placeholder="Paste your full resume here — skills, experience, projects, education..."
                 rows={20}
               />
-              <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
+              <div style={{ display: "flex", gap: 12, marginTop: 16, alignItems: "center" }}>
                 <button
                   style={{ ...s.btnPrimary, padding: "12px 32px" }}
                   onClick={async () => {
@@ -262,25 +293,22 @@ export default function App() {
                       });
                       setResumeSaved(true);
                       setTimeout(() => setResumeSaved(false), 3000);
-                    } catch (e) {
-                      alert("Failed to save resume");
-                    }
+                    } catch (e) { alert("Failed to save resume"); }
                     setResumeUploading(false);
                   }}
                   disabled={resumeUploading || !resumeText.trim()}
                 >
                   {resumeUploading ? "Saving..." : "💾 Save Resume"}
                 </button>
-                {resumeSaved && <div style={s.savedBadge}>✅ Resume saved!</div>}
+                {resumeSaved && <div style={{ color: "#10b981", fontWeight: 500 }}>✅ Resume saved! Re-run job search for better matches.</div>}
               </div>
             </div>
-
             <div style={s.tipsCard}>
               <div style={s.sectionHeader}>💡 Why this matters</div>
               <div style={s.tipsList}>
                 <div style={s.tip}>Claude uses your resume to <strong>score job matches</strong> accurately</div>
                 <div style={s.tip}>Your resume is used to <strong>generate tailored cover letters</strong></div>
-                <div style={s.tip}>More detail = <strong>better matches</strong> and more personalized applications</div>
+                <div style={s.tip}>After saving, go to <strong>Find Jobs</strong> and search again for better results</div>
               </div>
             </div>
           </div>
@@ -295,42 +323,45 @@ const s = {
   sidebar: { width: 260, background: "#1f2937", borderRight: "1px solid #374151", display: "flex", flexDirection: "column", padding: 24, gap: 8, flexShrink: 0 },
   brand: { display: "flex", alignItems: "center", gap: 12, marginBottom: 32 },
   brandIcon: { fontSize: 32 },
-  brandName: { fontSize: 18, fontWeight: 700, color: "#f9fafb" },
+  brandName: { fontSize: 18, fontWeight: 700 },
   brandSub: { fontSize: 12, color: "#6b7280" },
   nav: { display: "flex", flexDirection: "column", gap: 4 },
   navBtn: { display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 8, border: "none", background: "transparent", color: "#9ca3af", cursor: "pointer", fontSize: 14, fontWeight: 500, textAlign: "left" },
   navBtnActive: { background: "#374151", color: "#f9fafb" },
-  navIcon: { fontSize: 16 },
   statsBox: { marginTop: "auto", background: "#111827", borderRadius: 12, padding: 16 },
-  statsTitle: { fontSize: 12, fontWeight: 600, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 12 },
-  statRow: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: "1px solid #1f2937", fontSize: 13, color: "#9ca3af" },
+  statsTitle: { fontSize: 11, fontWeight: 600, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 12 },
+  statRow: { display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #1f2937", fontSize: 13, color: "#9ca3af" },
   statNum: { fontWeight: 700, color: "#f9fafb" },
   main: { flex: 1, padding: "32px 40px", overflowY: "auto" },
   pageHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24, flexWrap: "wrap", gap: 16 },
-  pageTitle: { margin: 0, fontSize: 24, fontWeight: 700, color: "#f9fafb" },
+  pageTitle: { margin: 0, fontSize: 24, fontWeight: 700 },
   pageSubtitle: { margin: "4px 0 0", fontSize: 14, color: "#6b7280" },
   filterRow: { display: "flex", gap: 8 },
   filterBtn: { padding: "6px 16px", borderRadius: 20, border: "1px solid #374151", background: "transparent", color: "#9ca3af", cursor: "pointer", fontSize: 13 },
   filterBtnActive: { background: "#3b82f6", borderColor: "#3b82f6", color: "#fff" },
-  empty: { textAlign: "center", padding: "80px 20px", color: "#6b7280" },
-  card: { background: "#1f2937", borderRadius: 12, padding: 20, marginBottom: 16, border: "1px solid #374151", transition: "border-color 0.2s" },
+  empty: { textAlign: "center", padding: "80px 20px", color: "#6b7280", fontSize: 16 },
+  card: { background: "#1f2937", borderRadius: 12, padding: 20, marginBottom: 16, border: "1px solid #374151" },
   cardHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 },
   cardInfo: { flex: 1 },
-  jobTitle: { fontSize: 17, fontWeight: 600, color: "#f9fafb", marginBottom: 4 },
+  jobTitle: { fontSize: 17, fontWeight: 600, marginBottom: 4 },
   company: { fontSize: 14, color: "#60a5fa", marginBottom: 8 },
-  meta: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" },
-  statusBadge: { padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 500 },
+  meta: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
+  metaItem: { fontSize: 13, color: "#9ca3af" },
+  badge: { padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 500 },
   scoreBox: { border: "2px solid", borderRadius: 12, padding: "10px 16px", textAlign: "center", flexShrink: 0 },
   scoreNum: { fontSize: 26, fontWeight: 800, lineHeight: 1 },
   scoreLabel: { fontSize: 11, color: "#6b7280", marginTop: 2 },
-  cardActions: { display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap", alignItems: "center" },
+  cardActions: { display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" },
   btnPrimary: { padding: "8px 18px", borderRadius: 8, background: "#3b82f6", color: "#fff", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, textDecoration: "none", display: "inline-block" },
   btnSuccess: { padding: "8px 18px", borderRadius: 8, background: "#059669", color: "#fff", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600 },
-  btnDanger: { padding: "8px 18px", borderRadius: 8, background: "#374151", color: "#ef4444", border: "1px solid #ef4444", cursor: "pointer", fontSize: 13 },
+  btnDanger: { padding: "8px 18px", borderRadius: 8, background: "transparent", color: "#ef4444", border: "1px solid #ef4444", cursor: "pointer", fontSize: 13 },
   btnGhost: { padding: "8px 18px", borderRadius: 8, background: "#374151", color: "#9ca3af", border: "none", cursor: "pointer", fontSize: 13 },
   expandedContent: { marginTop: 20, borderTop: "1px solid #374151", paddingTop: 20 },
   section: { marginBottom: 20 },
-  sectionHeader: { fontSize: 13, fontWeight: 600, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 12 },
+  sectionHeader: { fontSize: 12, fontWeight: 600, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 12 },
+  analysisBox: { background: "#111827", borderRadius: 8, padding: 16 },
+  analysisHeader: { fontSize: 12, fontWeight: 700, color: "#f9fafb", marginBottom: 6, marginTop: 4 },
+  analysisLine: { fontSize: 13, lineHeight: 1.6, padding: "2px 0", paddingLeft: 8 },
   coverLetter: { background: "#111827", borderRadius: 8, padding: 16, fontSize: 14, color: "#e5e7eb", lineHeight: 1.8 },
   copyBtn: { marginTop: 10, padding: "6px 14px", borderRadius: 6, background: "#374151", color: "#9ca3af", border: "none", cursor: "pointer", fontSize: 12 },
   description: { background: "#111827", borderRadius: 8, padding: 16, fontSize: 13, color: "#9ca3af", lineHeight: 1.7 },
@@ -344,5 +375,4 @@ const s = {
   tipsList: { display: "flex", flexDirection: "column", gap: 10 },
   tip: { fontSize: 14, color: "#9ca3af", paddingLeft: 8, borderLeft: "2px solid #3b82f6" },
   textarea: { width: "100%", background: "#111827", border: "1px solid #374151", borderRadius: 8, padding: 14, color: "#f9fafb", fontSize: 13, lineHeight: 1.7, resize: "vertical", outline: "none", boxSizing: "border-box" },
-  savedBadge: { display: "flex", alignItems: "center", color: "#10b981", fontSize: 14, fontWeight: 500 },
 };
